@@ -23,6 +23,7 @@
  */
 
 #include "dxil_geometry.hpp"
+#include "dxil_resources.hpp"
 #include "logging.hpp"
 #include "opcodes/converter_impl.hpp"
 #include "spirv_module.hpp"
@@ -33,6 +34,11 @@ bool emit_stream_instruction(Converter::Impl &impl, const llvm::CallInst *instru
 {
 	// If view instancing, need to emit these every time.
 	if (!emit_view_instancing_fixed_layer_viewport(impl, false))
+		return false;
+
+	// Stereo shift: the vertex is complete here. Every position store already applied the shift,
+	// this re-applies it (idempotently) so the emitted vertex is right whatever the store order.
+	if (!emit_stereo_shift_position(impl, impl.spirv_module.get_builtin_shader_output(spv::BuiltInPosition)))
 		return false;
 
 	Operation *op;

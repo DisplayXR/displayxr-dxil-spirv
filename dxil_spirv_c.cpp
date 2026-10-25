@@ -1532,6 +1532,18 @@ dxil_spv_result dxil_spv_converter_add_option(dxil_spv_converter converter, cons
 		break;
 	}
 
+	case DXIL_SPV_OPTION_STEREO_SHIFT:
+	{
+		OptionStereoShift helper;
+		auto *stereo = reinterpret_cast<const dxil_spv_option_stereo_shift *>(option);
+		helper.enabled = stereo->enabled == DXIL_SPV_TRUE;
+		helper.last_pre_rasterization_stage = stereo->last_pre_rasterization_stage == DXIL_SPV_TRUE;
+		helper.push_word_offset = stereo->push_word_offset;
+
+		converter->options.emplace_back(duplicate(helper));
+		break;
+	}
+
 	default:
 		return DXIL_SPV_ERROR_UNSUPPORTED_FEATURE;
 	}

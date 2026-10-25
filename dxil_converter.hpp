@@ -279,6 +279,7 @@ enum class Option : uint32_t
 	FloatControls2 = 54,
 	ShaderAbort = 55,
 	ConservativeSSBOVectorization = 56,
+	StereoShift = 57,
 	Count
 };
 
@@ -949,6 +950,18 @@ struct OptionConservativeSSBOVectorization : OptionBase
 	}
 
 	bool enabled = false;
+};
+
+struct OptionStereoShift : OptionBase
+{
+	OptionStereoShift()
+		: OptionBase(Option::StereoShift)
+	{
+	}
+
+	bool enabled = false;
+	bool last_pre_rasterization_stage = false;
+	uint32_t push_word_offset = 0;
 };
 
 struct DescriptorTableEntry

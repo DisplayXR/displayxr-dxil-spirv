@@ -884,6 +884,16 @@ struct Converter::Impl
 			// If not UINT32_MAX, implies view instancing needs to apply a non-zero offset to output ViewportIndex.
 			uint32_t view_instance_to_viewport_spec_id = UINT32_MAX;
 		} multiview;
+
+		struct
+		{
+			// Per-eye clip-space X shift of SV_Position (DXIL_SPV_OPTION_STEREO_SHIFT).
+			bool enable = false;
+			// Only the last stage before rasterization applies the shift. When false, nothing is injected.
+			bool last_pre_rasterization_stage = false;
+			// Word offset of { sep_l, sep_r, conv, flags } in the root constant words.
+			uint32_t push_word_offset = 0;
+		} stereo;
 	} options;
 
 	struct
@@ -893,6 +903,13 @@ struct Converter::Impl
 		bool custom_layer_index = false;
 		bool custom_viewport_index = false;
 	} multiview;
+
+	struct
+	{
+		// Private copy of the unshifted SV_Position.x. DXIL stores the position one column at a time,
+		// so every store re-derives x from this and the current w.
+		spv::Id position_x_raw_var_id = 0;
+	} stereo;
 
 	struct BindlessInfo
 	{

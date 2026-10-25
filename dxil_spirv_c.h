@@ -500,6 +500,7 @@ typedef enum dxil_spv_option
 	DXIL_SPV_OPTION_FLOAT_CONTROLS_2 = 54,
 	DXIL_SPV_OPTION_SHADER_ABORT = 55,
 	DXIL_SPV_OPTION_CONSERVATIVE_SSBO_VECTORIZATION = 56,
+	DXIL_SPV_OPTION_STEREO_SHIFT = 57,
 	DXIL_SPV_OPTION_INT_MAX = 0x7fffffff
 } dxil_spv_option;
 
@@ -913,6 +914,21 @@ typedef struct dxil_spv_option_conservative_ssbo_vectorization
 	dxil_spv_option_base base;
 	dxil_spv_bool enabled;
 } dxil_spv_option_conservative_ssbo_vectorization;
+
+/* Stereo shift: the last pre-rasterization stage (VS, DS or GS) rewrites SV_Position per eye,
+ *   x += (flags & 1 ? (flags & 2 ? sep_r : sep_l) : 0) * (w - conv),
+ * with no shift when w == 1 (orthographic output). The block
+ *   { float sep_l; float sep_r; float conv; uint32_t flags; }
+ * is read from the root constant words at push_word_offset, in the same word space as
+ * dxil_spv_vulkan_push_constant_binding::offset_in_words (root descriptor VAs excluded).
+ * The option is a no-op unless both enabled and last_pre_rasterization_stage are set. */
+typedef struct dxil_spv_option_stereo_shift
+{
+	dxil_spv_option_base base;
+	dxil_spv_bool enabled;
+	dxil_spv_bool last_pre_rasterization_stage;
+	unsigned push_word_offset;
+} dxil_spv_option_stereo_shift;
 
 /* Gets the ABI version used to build this library. Used to detect API/ABI mismatches. */
 DXIL_SPV_PUBLIC_API void dxil_spv_get_version(unsigned *major, unsigned *minor, unsigned *patch);

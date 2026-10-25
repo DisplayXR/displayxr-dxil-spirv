@@ -39,6 +39,10 @@ static bool emit_load_input_dispatch(Converter::Impl &impl, const llvm::CallInst
 
 bool emit_interpolate_instruction(GLSLstd450 opcode, Converter::Impl &impl, const llvm::CallInst *instruction, bool extended);
 bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
+// Stereo shift (DXIL_SPV_OPTION_STEREO_SHIFT): rewrites SV_Position.x of position_var_id from the
+// unshifted copy and the current w. No-op unless the option applies to this stage and a position
+// has been stored. Idempotent, so geometry shaders may call it again right before emitting a vertex.
+bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id);
 bool emit_create_handle_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
 bool emit_create_handle_for_lib_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
 bool emit_create_handle_from_heap_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);

@@ -417,6 +417,153 @@ bool emit_interpolate_instruction(GLSLstd450 opcode, Converter::Impl &impl, cons
 	return true;
 }
 
+static bool stereo_shift_applies(const Converter::Impl &impl)
+{
+	if (!impl.options.stereo.enable || !impl.options.stereo.last_pre_rasterization_stage)
+		return false;
+
+	// Hull shaders never run last; mesh shaders are not handled yet.
+	return impl.execution_model == spv::ExecutionModelVertex ||
+	       impl.execution_model == spv::ExecutionModelTessellationEvaluation ||
+	       impl.execution_model == spv::ExecutionModelGeometry;
+}
+
+static spv::Id build_stereo_push_word(Converter::Impl &impl, unsigned word)
+{
+	auto &builder = impl.builder();
+	unsigned member = impl.options.stereo.push_word_offset + word + impl.root_descriptor_count;
+
+	if (impl.root_constant_id == 0 ||
+	    impl.options.stereo.push_word_offset + 4 > impl.root_constant_num_words)
+	{
+		LOGE("Stereo push block is out of root constant range.\n");
+		return 0;
+	}
+
+	// Same shape as build_bindless_heap_offset_push_constant.
+	auto *chain = impl.allocate(
+	    spv::OpAccessChain,
+	    builder.makePointer(impl.options.inline_ubo_enable ? spv::StorageClassUniform : spv::StorageClassPushConstant,
+	                        builder.makeUintType(32)));
+	chain->add_id(impl.root_constant_id);
+
+	if (impl.root_constant_arrayed)
+	{
+		chain->add_id(builder.makeUintConstant(impl.root_descriptor_count));
+		chain->add_id(builder.makeUintConstant(member - impl.root_descriptor_count));
+	}
+	else
+		chain->add_id(builder.makeUintConstant(member));
+
+	impl.add(chain);
+
+	auto *load = impl.allocate(spv::OpLoad, builder.makeUintType(32));
+	load->add_id(chain->id);
+	impl.add(load);
+	return load->id;
+}
+
+static spv::Id build_stereo_push_float(Converter::Impl &impl, unsigned word)
+{
+	auto &builder = impl.builder();
+	spv::Id word_id = build_stereo_push_word(impl, word);
+	if (!word_id)
+		return 0;
+
+	auto *cast = impl.allocate(spv::OpBitcast, builder.makeFloatType(32));
+	cast->add_id(word_id);
+	impl.add(cast);
+	return cast->id;
+}
+
+static spv::Id build_stereo_position_component_ptr(Converter::Impl &impl, spv::Id position_var_id, unsigned col)
+{
+	auto &builder = impl.builder();
+	auto *chain = impl.allocate(spv::OpAccessChain,
+	                            builder.makePointer(spv::StorageClassOutput, builder.makeFloatType(32)));
+	chain->add_id(position_var_id);
+	chain->add_id(builder.makeUintConstant(col));
+	impl.add(chain);
+	return chain->id;
+}
+
+bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id)
+{
+	auto &builder = impl.builder();
+
+	if (!position_var_id || !impl.stereo.position_x_raw_var_id || !stereo_shift_applies(impl))
+		return true;
+
+	spv::Id f32_type = builder.makeFloatType(32);
+	spv::Id u32_type = builder.makeUintType(32);
+	spv::Id bool_type = builder.makeBoolType();
+	spv::Id zero_f = builder.makeFloatConstant(0.0f);
+
+	// Block layout: { sep_l, sep_r, conv, flags }.
+	spv::Id sep_left = build_stereo_push_float(impl, 0);
+	spv::Id sep_right = build_stereo_push_float(impl, 1);
+	spv::Id convergence = build_stereo_push_float(impl, 2);
+	spv::Id flags = build_stereo_push_word(impl, 3);
+	if (!sep_left || !sep_right || !convergence || !flags)
+		return false;
+
+	// sep = (flags & 1) ? ((flags & 2) ? sep_right : sep_left) : 0
+	auto *apply_bit = impl.allocate(spv::OpBitwiseAnd, u32_type);
+	apply_bit->add_ids({ flags, builder.makeUintConstant(1) });
+	impl.add(apply_bit);
+	auto *apply = impl.allocate(spv::OpINotEqual, bool_type);
+	apply->add_ids({ apply_bit->id, builder.makeUintConstant(0) });
+	impl.add(apply);
+
+	auto *right_bit = impl.allocate(spv::OpBitwiseAnd, u32_type);
+	right_bit->add_ids({ flags, builder.makeUintConstant(2) });
+	impl.add(right_bit);
+	auto *right = impl.allocate(spv::OpINotEqual, bool_type);
+	right->add_ids({ right_bit->id, builder.makeUintConstant(0) });
+	impl.add(right);
+
+	auto *sep_eye = impl.allocate(spv::OpSelect, f32_type);
+	sep_eye->add_ids({ right->id, sep_right, sep_left });
+	impl.add(sep_eye);
+	auto *sep = impl.allocate(spv::OpSelect, f32_type);
+	sep->add_ids({ apply->id, sep_eye->id, zero_f });
+	impl.add(sep);
+
+	// Current w, and the unshifted x.
+	auto *w = impl.allocate(spv::OpLoad, f32_type);
+	w->add_id(build_stereo_position_component_ptr(impl, position_var_id, 3));
+	impl.add(w);
+
+	auto *x_raw = impl.allocate(spv::OpLoad, f32_type);
+	x_raw->add_id(impl.stereo.position_x_raw_var_id);
+	impl.add(x_raw);
+
+	// Orthographic output (w == 1: full-screen quads, UI, sprites) has no perspective depth
+	// to shift by; leave it at the screen plane.
+	auto *perspective = impl.allocate(spv::OpFOrdNotEqual, bool_type);
+	perspective->add_ids({ w->id, builder.makeFloatConstant(1.0f) });
+	impl.add(perspective);
+	auto *sep_persp = impl.allocate(spv::OpSelect, f32_type);
+	sep_persp->add_ids({ perspective->id, sep->id, zero_f });
+	impl.add(sep_persp);
+
+	// x = x_raw + sep * (w - convergence)
+	auto *depth = impl.allocate(spv::OpFSub, f32_type);
+	depth->add_ids({ w->id, convergence });
+	impl.add(depth);
+	auto *shift = impl.allocate(spv::OpFMul, f32_type);
+	shift->add_ids({ sep_persp->id, depth->id });
+	impl.add(shift);
+	auto *x = impl.allocate(spv::OpFAdd, f32_type);
+	x->add_ids({ x_raw->id, shift->id });
+	impl.add(x);
+
+	auto *store = impl.allocate(spv::OpStore);
+	store->add_ids({ build_stereo_position_component_ptr(impl, position_var_id, 0), x->id });
+	impl.add(store);
+	return true;
+}
+
 bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *instruction)
 {
 	auto &builder = impl.builder();
@@ -455,6 +602,7 @@ bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *
 	uint32_t num_cols = builder.getNumTypeComponents(output_type_id);
 
 	bool arrayed_output = num_cols > 1 || row_index || is_control_point_output;
+	unsigned col = 0;
 
 	if (arrayed_output)
 	{
@@ -475,7 +623,6 @@ bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *
 
 		if (num_cols > 1)
 		{
-			unsigned col;
 			if (!get_constant_operand(instruction, 3, &col))
 			{
 				LOGE("Column index to StoreOutput must be a constant.\n");
@@ -537,8 +684,34 @@ bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *
 	if (!arrayed_output)
 		op->flags |= Operation::StageOutputWriteAnalysis;
 
-	op->add_ids({ ptr_id, impl.fixup_store_type_io(meta.component_type, 1, store_value) });
+	store_value = impl.fixup_store_type_io(meta.component_type, 1, store_value);
+	op->add_ids({ ptr_id, store_value });
 	impl.add(op);
+
+	// Stereo shift: DXIL stores SV_Position one column at a time, so keep the unshifted x aside
+	// and re-derive x = x_raw + sep * (w - convergence) after every column store.
+	// Whichever store comes last leaves the position correct.
+	if (meta.semantic == DXIL::Semantic::Position && stereo_shift_applies(impl) &&
+	    num_cols == 4 && !row_index && !is_control_point_output)
+	{
+		if (!impl.stereo.position_x_raw_var_id)
+		{
+			impl.stereo.position_x_raw_var_id = impl.spirv_module.create_variable_with_initializer(
+			    spv::StorageClassPrivate, builder.makeFloatType(32), builder.makeFloatConstant(0.0f),
+			    "StereoPositionXRaw");
+		}
+
+		if (col == 0)
+		{
+			auto *keep = impl.allocate(spv::OpStore);
+			keep->add_ids({ impl.stereo.position_x_raw_var_id, store_value });
+			impl.add(keep);
+		}
+
+		if (!emit_stereo_shift_position(impl, var_id))
+			return false;
+	}
+
 	return true;
 }
 

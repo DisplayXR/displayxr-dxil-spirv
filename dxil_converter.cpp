@@ -9892,6 +9892,15 @@ void Converter::Impl::set_option(const OptionBase &cap)
 		break;
 	}
 
+	case Option::StereoShift:
+	{
+		auto &stereo = static_cast<const OptionStereoShift &>(cap);
+		options.stereo.enable = stereo.enabled;
+		options.stereo.last_pre_rasterization_stage = stereo.last_pre_rasterization_stage;
+		options.stereo.push_word_offset = stereo.push_word_offset;
+		break;
+	}
+
 	default:
 		break;
 	}
