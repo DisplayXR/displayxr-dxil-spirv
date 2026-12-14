@@ -92,6 +92,10 @@ struct D3DBinding
 	// For raw buffers, this is equal to 16, for structured buffers this is equal to the stride of the elements.
 	// Otherwise, 0.
 	unsigned alignment;
+
+	// For CBVs, the size in bytes the shader declares for the constant buffer (0 if unknown).
+	// Otherwise, 0.
+	unsigned cbv_size = 0;
 };
 
 enum class VulkanDescriptorType : unsigned

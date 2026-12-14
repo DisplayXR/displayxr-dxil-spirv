@@ -2431,7 +2431,7 @@ bool Converter::Impl::emit_cbvs(const llvm::MDNode *cbvs, const llvm::MDNode *re
 			                       index,
 			                       bind_space,
 			                       bind_register,
-			                       range_size, 0 };
+			                       range_size, 0, cbv_size };
 		VulkanCBVBinding vulkan_binding = {};
 		vulkan_binding.buffer = { bind_space, bind_register };
 		if (need_resource_remapping && resource_mapping_iface &&
@@ -2865,8 +2865,9 @@ bool Converter::Impl::scan_cbvs(ResourceRemappingInterface *iface, const llvm::M
 		unsigned bind_space = get_constant_metadata(cbv, 3);
 		unsigned bind_register = get_constant_metadata(cbv, 4);
 		unsigned range_size = get_constant_metadata(cbv, 5);
+		unsigned cbv_size = get_constant_metadata(cbv, 6);
 
-		D3DBinding d3d_binding = { stage, DXIL::ResourceKind::CBuffer, index, bind_space, bind_register, range_size };
+		D3DBinding d3d_binding = { stage, DXIL::ResourceKind::CBuffer, index, bind_space, bind_register, range_size, 0, cbv_size };
 		VulkanCBVBinding vulkan_binding = {};
 		if (iface && !iface->remap_cbv(d3d_binding, vulkan_binding))
 			return false;

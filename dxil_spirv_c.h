@@ -297,6 +297,9 @@ typedef struct dxil_spv_d3d_binding
 	 * This can be used by the implementation to select an appropriate descriptor type.
 	 * Otherwise, 0. */
 	unsigned alignment;
+	/* For CBVs, the size in bytes the shader declares for the constant buffer (0 if unknown).
+	 * Otherwise, 0. */
+	unsigned cbv_size;
 } dxil_spv_d3d_binding;
 
 typedef struct dxil_spv_vulkan_binding

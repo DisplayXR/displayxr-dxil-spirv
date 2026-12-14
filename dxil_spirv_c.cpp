@@ -86,7 +86,8 @@ struct Remapper : ResourceRemappingInterface
 				                                     binding.register_space,
 				                                     binding.register_index,
 				                                     binding.range_size,
-				                                     binding.alignment };
+				                                     binding.alignment,
+				                                     binding.cbv_size };
 
 			dxil_spv_srv_vulkan_binding c_vk_binding = {};
 			if (srv_remapper(srv_userdata, &c_binding, &c_vk_binding) == DXIL_SPV_TRUE)
@@ -119,7 +120,8 @@ struct Remapper : ResourceRemappingInterface
 				                                     binding.register_space,
 				                                     binding.register_index,
 				                                     binding.range_size,
-				                                     binding.alignment };
+				                                     binding.alignment,
+				                                     binding.cbv_size };
 
 			dxil_spv_vulkan_binding c_vk_binding = {};
 			if (sampler_remapper(sampler_userdata, &c_binding, &c_vk_binding) == DXIL_SPV_TRUE)
@@ -148,7 +150,7 @@ struct Remapper : ResourceRemappingInterface
 				{ static_cast<dxil_spv_shader_stage>(binding.binding.stage),
 				  static_cast<dxil_spv_resource_kind>(binding.binding.kind), binding.binding.resource_index,
 				  binding.binding.register_space, binding.binding.register_index, binding.binding.range_size,
-				  binding.binding.alignment },
+				  binding.binding.alignment, binding.binding.cbv_size },
 				binding.counter ? DXIL_SPV_TRUE : DXIL_SPV_FALSE
 			};
 
@@ -188,7 +190,8 @@ struct Remapper : ResourceRemappingInterface
 				                                     binding.register_space,
 				                                     binding.register_index,
 				                                     binding.range_size,
-				                                     binding.alignment };
+				                                     binding.alignment,
+				                                     binding.cbv_size };
 
 			dxil_spv_cbv_vulkan_binding c_vk_binding = {};
 			if (cbv_remapper(cbv_userdata, &c_binding, &c_vk_binding) == DXIL_SPV_TRUE)
