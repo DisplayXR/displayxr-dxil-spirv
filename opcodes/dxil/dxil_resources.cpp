@@ -491,7 +491,8 @@ bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id)
 {
 	auto &builder = impl.builder();
 
-	if (!position_var_id || !impl.stereo.position_x_raw_var_id || !stereo_shift_applies(impl))
+	if (!position_var_id || !impl.stereo.position_x_raw_var_id || !impl.stereo.position_y_raw_var_id ||
+	    !stereo_shift_applies(impl))
 		return true;
 
 	spv::Id f32_type = builder.makeFloatType(32);
@@ -507,7 +508,9 @@ bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id)
 	if (!sep_left || !sep_right || !convergence || !flags)
 		return false;
 
-	// sep = (flags & 1) ? ((flags & 2) ? sep_right : sep_left) : 0
+	// sep = (flags & 1) ? ((flags & 2) && !(flags & 4) ? sep_right : sep_left) : 0
+	// With flags & 4 (vertical), word 0 is this eye's x shift and word 1 the y shift of both
+	// eyes: y = y_raw + sep_y * (w - conv), sep_y = (flags & 5) == 5 ? word 1 : 0.
 	auto *apply_bit = impl.allocate(spv::OpBitwiseAnd, u32_type);
 	apply_bit->add_ids({ flags, builder.makeUintConstant(1) });
 	impl.add(apply_bit);
@@ -522,12 +525,32 @@ bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id)
 	right->add_ids({ right_bit->id, builder.makeUintConstant(0) });
 	impl.add(right);
 
+	auto *vertical_bit = impl.allocate(spv::OpBitwiseAnd, u32_type);
+	vertical_bit->add_ids({ flags, builder.makeUintConstant(4) });
+	impl.add(vertical_bit);
+	auto *vertical = impl.allocate(spv::OpINotEqual, bool_type);
+	vertical->add_ids({ vertical_bit->id, builder.makeUintConstant(0) });
+	impl.add(vertical);
+	auto *not_vertical = impl.allocate(spv::OpLogicalNot, bool_type);
+	not_vertical->add_id(vertical->id);
+	impl.add(not_vertical);
+	auto *pick_right = impl.allocate(spv::OpLogicalAnd, bool_type);
+	pick_right->add_ids({ right->id, not_vertical->id });
+	impl.add(pick_right);
+
 	auto *sep_eye = impl.allocate(spv::OpSelect, f32_type);
-	sep_eye->add_ids({ right->id, sep_right, sep_left });
+	sep_eye->add_ids({ pick_right->id, sep_right, sep_left });
 	impl.add(sep_eye);
 	auto *sep = impl.allocate(spv::OpSelect, f32_type);
 	sep->add_ids({ apply->id, sep_eye->id, zero_f });
 	impl.add(sep);
+
+	auto *apply_vertical = impl.allocate(spv::OpLogicalAnd, bool_type);
+	apply_vertical->add_ids({ apply->id, vertical->id });
+	impl.add(apply_vertical);
+	auto *sep_y = impl.allocate(spv::OpSelect, f32_type);
+	sep_y->add_ids({ apply_vertical->id, sep_right, zero_f });
+	impl.add(sep_y);
 
 	// Current w, and the unshifted x.
 	auto *w = impl.allocate(spv::OpLoad, f32_type);
@@ -546,6 +569,9 @@ bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id)
 	auto *sep_persp = impl.allocate(spv::OpSelect, f32_type);
 	sep_persp->add_ids({ perspective->id, sep->id, zero_f });
 	impl.add(sep_persp);
+	auto *sep_y_persp = impl.allocate(spv::OpSelect, f32_type);
+	sep_y_persp->add_ids({ perspective->id, sep_y->id, zero_f });
+	impl.add(sep_y_persp);
 
 	// x = x_raw + sep * (w - convergence)
 	auto *depth = impl.allocate(spv::OpFSub, f32_type);
@@ -561,6 +587,21 @@ bool emit_stereo_shift_position(Converter::Impl &impl, spv::Id position_var_id)
 	auto *store = impl.allocate(spv::OpStore);
 	store->add_ids({ build_stereo_position_component_ptr(impl, position_var_id, 0), x->id });
 	impl.add(store);
+
+	// y = y_raw + sep_y * (w - convergence)
+	auto *y_raw = impl.allocate(spv::OpLoad, f32_type);
+	y_raw->add_id(impl.stereo.position_y_raw_var_id);
+	impl.add(y_raw);
+	auto *shift_y = impl.allocate(spv::OpFMul, f32_type);
+	shift_y->add_ids({ sep_y_persp->id, depth->id });
+	impl.add(shift_y);
+	auto *y = impl.allocate(spv::OpFAdd, f32_type);
+	y->add_ids({ y_raw->id, shift_y->id });
+	impl.add(y);
+
+	auto *store_y = impl.allocate(spv::OpStore);
+	store_y->add_ids({ build_stereo_position_component_ptr(impl, position_var_id, 1), y->id });
+	impl.add(store_y);
 	return true;
 }
 
@@ -699,12 +740,16 @@ bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *
 			impl.stereo.position_x_raw_var_id = impl.spirv_module.create_variable_with_initializer(
 			    spv::StorageClassPrivate, builder.makeFloatType(32), builder.makeFloatConstant(0.0f),
 			    "StereoPositionXRaw");
+			impl.stereo.position_y_raw_var_id = impl.spirv_module.create_variable_with_initializer(
+			    spv::StorageClassPrivate, builder.makeFloatType(32), builder.makeFloatConstant(0.0f),
+			    "StereoPositionYRaw");
 		}
 
-		if (col == 0)
+		if (col == 0 || col == 1)
 		{
 			auto *keep = impl.allocate(spv::OpStore);
-			keep->add_ids({ impl.stereo.position_x_raw_var_id, store_value });
+			keep->add_ids({ col == 0 ? impl.stereo.position_x_raw_var_id : impl.stereo.position_y_raw_var_id,
+			                store_value });
 			impl.add(keep);
 		}
 

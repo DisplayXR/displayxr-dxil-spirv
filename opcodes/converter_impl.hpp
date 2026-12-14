@@ -909,6 +909,7 @@ struct Converter::Impl
 		// Private copy of the unshifted SV_Position.x. DXIL stores the position one column at a time,
 		// so every store re-derives x from this and the current w.
 		spv::Id position_x_raw_var_id = 0;
+		spv::Id position_y_raw_var_id = 0;
 	} stereo;
 
 	struct BindlessInfo

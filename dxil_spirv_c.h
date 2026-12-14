@@ -919,7 +919,8 @@ typedef struct dxil_spv_option_conservative_ssbo_vectorization
 } dxil_spv_option_conservative_ssbo_vectorization;
 
 /* Stereo shift: the last pre-rasterization stage (VS, DS or GS) rewrites SV_Position per eye,
- *   x += (flags & 1 ? (flags & 2 ? sep_r : sep_l) : 0) * (w - conv),
+ *   x += (flags & 1 ? (flags & 2 && !(flags & 4) ? sep_r : sep_l) : 0) * (w - conv),
+ *   y += ((flags & 5) == 5 ? sep_r : 0) * (w - conv)  (flags & 4: vertical, sep_r is the y shift),
  * with no shift when w == 1 (orthographic output). The block
  *   { float sep_l; float sep_r; float conv; uint32_t flags; }
  * is read from the root constant words at push_word_offset, in the same word space as
